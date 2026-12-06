@@ -1,0 +1,93 @@
+name: Dolina Windows release
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dolina_RTS/VERSION
+permissions:
+  contents: read
+concurrency:
+  group: dolina-versioned-windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < Dolina_RTS/VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          if git cat-file -e "$BEFORE:Dolina_RTS/VERSION" 2>/dev/null; then
+            previous="$(git show "$BEFORE:Dolina_RTS/VERSION" | tr -d '[:space:]')"
+          else
+            previous="$(gh api "repos/$GITHUB_REPOSITORY/contents/Dolina_RTS/VERSION?ref=$BEFORE" --jq .content | base64 -d | tr -d '[:space:]')"
+          fi
+          python3 - "$previous" "$version" <<'PY'
+          import sys
+          def key(s):
+              x = tuple(map(int, s.split(".")))
+              return x + (0,) * (3 - len(x))
+          assert key(sys.argv[2]) > key(sys.argv[1]), "VERSION must increase"
+          PY
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Fetch pinned Godot 4.7.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o godot.zip \
+            https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Run gameplay tests and export Windows x64
+        env:
+          GODOT: Godot_v4.7.2-stable_linux.x86_64
+        run: bash Dolina_RTS/tools/build_windows.sh "$RUNNER_TEMP/dolina"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dolina-windows
+          path: ${{ runner.temp }}/dolina/Dolina_RTS_Windows_v*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dolina-windows
+          path: out
+      - name: Publish one public prerelease for this version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          tag="dolina-v$VERSION"
+          archive="out/Dolina_RTS_Windows_v$VERSION.zip"
+          test -s "$archive"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          gh release create "$tag" "$archive" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Dolina RTS $VERSION (Windows x64)" \
+            --notes "Playable Windows prototype. Unzip and launch Dolina.exe. The ZIP also contains Godot source and the automated test report."
