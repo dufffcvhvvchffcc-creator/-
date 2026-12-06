@@ -97,8 +97,10 @@ balance:
   starting_per_playable_faction: {workers: 2, scouts: 2, wood: 80, iron: 0}
   worker_speed_m_s: 3.5
   scout_speed_m_s: 4.5
-  lumber: {workers_per_site: 2, wood_per_worker_per_tick: 10, tick_seconds: 20}
-  mine: {iron_per_tick: 5, tick_seconds: 2, automatic_while_owned: true}
+  lumber: {trees_per_faction_nearby: 12, stock_per_tree: 48, wood_per_load: 12, work_seconds: 3, deposit: lumberyard}
+  mine: {miners_per_faction: 2, iron_per_load: 25, work_seconds: 6, automatic_while_owned: false, deposit: headquarters}
+  worker: {wood: 35, seconds: 9, limit_per_faction: 6}
+  reserve: {light_fighters: 2, wood: 45, available_after_seconds: 75, requires_no_mine: true, one_time: true}
   capture: {neutral_seconds: 5, enemy_seconds: 8, contested_pauses: true, leaving_resets: true}
   structures:
     watchtower: {footprint_m: [4, 4], wood: 80, iron: 20, build_seconds: 12, hp: 120, range_m: 19}

@@ -2,7 +2,9 @@ extends Node3D
 const R=preload("res://scripts/rules.gd")
 const Art=preload("res://scripts/art.gd")
 const Screen=preload("res://scripts/screen.gd")
+const Economy=preload("res://scripts/economy.gd")
 var art=Art.new()
+var economy=Economy.new()
 var ui
 var scenery:Node3D
 var dynamic:Node3D
@@ -29,7 +31,6 @@ var econ_clock=0.0
 var ai_clock=0.0
 var label_clock=0.0
 var visibility_clock=0.0
-var mine_clock=0.0
 var fight_flash=0.0
 var running=false
 var finished=false
@@ -89,7 +90,7 @@ func start(side:int)->void:
  units=[]; buildings=[]; points=[]; selected=[];selected_building={};groups=[[],[],[]]
  supplies=[Vector2i(80,0),Vector2i(80,0)]; earned=[Vector2i.ZERO,Vector2i.ZERO]
  captures=[0,0];losses=[0,0];hold=[0.0,0.0];levy_used=[false,false]
- next_id=0;elapsed=0.0;econ_clock=0.0;ai_clock=0.0;visibility_clock=0.0;mine_clock=0.0
+ next_id=0;elapsed=0.0;econ_clock=0.0;ai_clock=0.0;visibility_clock=0.0
  running=true;finished=false;paused=false;winner=-1;dragging=false;panning=false;attack_mode=false;build_kind=""
  marker_age=0
  ghost=art.box(dynamic,Vector3.ZERO,Vector3(1,1,1),Color("#77c99566"))
@@ -108,11 +109,13 @@ func start(side:int)->void:
    u.camp=c
  for i in range(3): create_point(i)
  rebuild_nav()
+ economy.reset(self)
  focus=R.HQ[side].lerp(R.WOOD[side],0.25)
  zoom_level=59
  update_camera()
+ ui.hovered_tree={}
  ui.close_overlay()
- say("Начни с лесопилки. Выдели рабочего и нажми ПКМ по дереву.")
+ say("Выдели рабочего: ПКМ по дереву или лесопилке начинает рубку.")
  ui.refresh()
 
 func spawn_unit(team:int,kind:String,p:Vector2,squad:int=-1)->Dictionary:
@@ -121,6 +124,10 @@ func spawn_unit(team:int,kind:String,p:Vector2,squad:int=-1)->Dictionary:
  dynamic.add_child(n)
  n.position=R.world(p)
  var model=art.unit(n,kind,team)
+ var cargo_visual=null
+ if kind=="worker":
+  cargo_visual=art.box(model,Vector3(0,1.03,0.31),Vector3(.54,.42,.29),Color("#99704a"))
+  cargo_visual.hide()
  var ring=art.plate(n,Vector3(0,0.13,0),0.73,0.11,R.tint(team).lightened(0.25))
  ring.hide()
  var hp=65.0 if team==0 else (70.0 if team==1 else 50.0)
@@ -128,7 +135,7 @@ func spawn_unit(team:int,kind:String,p:Vector2,squad:int=-1)->Dictionary:
  if kind=="scout":hp=46.0
  var l=label_at(n,"",Vector3(0,2.4,0),23,R.tint(team).lightened(0.32))
  l.hide()
- var u={"id":next_id,"team":team,"kind":kind,"p":p,"node":n,"model":model,"ring":ring,"label":l,"hp":hp,"max_hp":hp,"squad":squad,"path":PackedVector2Array(),"job":"idle","target":-1,"dest":p,"stock":0.0,"cd":0.0,"repath":0.0,"queue":[],"camp":-1,"last_seen":0.0,"lost_sight":0.0,"home":p,"march":0.0}
+ var u={"id":next_id,"team":team,"kind":kind,"p":p,"node":n,"model":model,"ring":ring,"label":l,"hp":hp,"max_hp":hp,"squad":squad,"path":PackedVector2Array(),"job":"idle","target":-1,"dest":p,"stock":0.0,"cd":0.0,"repath":0.0,"queue":[],"camp":-1,"last_seen":0.0,"lost_sight":0.0,"home":p,"march":0.0,"cargo":0,"cargo_kind":"","cargo_visual":cargo_visual,"resource_kind":"","resource_phase":"","resource_anchor":p,"resource_district":-1,"resource_tree":-1,"resource_progress":0.0}
  units.append(u)
  return u
 
@@ -228,6 +235,7 @@ func order(u:Dictionary, action:String,p:Vector2,target:int=-1,append:bool=false
  apply_order(u,action,p,target)
 
 func apply_order(u:Dictionary,action:String,p:Vector2,target:int=-1)->void:
+ if u.job=="resource" and action!="resource":economy.stop(u)
  if u.job=="build" and u.target!=target:
   var former=find_building(u.target)
   if not former.is_empty() and former.worker==u.id:former.worker=-1
@@ -269,11 +277,6 @@ func simulate(dt:float)->void:
   if b.hp>0:update_building(b,dt)
  for c in points:
   resolve_point(c,dt)
- if points[0].owner>=0:
-  mine_clock+=dt
-  while mine_clock>=2.0:
-   mine_clock-=2.0
-   give(points[0].owner,Vector2i(0,5))
  check_victory(dt)
  if ai_enabled and not finished and ai_clock>3.0:
   ai_clock=0
@@ -287,6 +290,7 @@ func simulate(dt:float)->void:
   if is_instance_valid(ui):ui.refresh()
 
 func update_unit(u:Dictionary,dt:float)->void:
+ if u.kind=="worker":economy.before_motion(u)
  u.cd=maxf(0,u.cd-dt)
  u.repath-=dt
  if u.kind=="feral":
@@ -335,12 +339,9 @@ func update_unit(u:Dictionary,dt:float)->void:
   return
  u.model.position.y=0.0
  u.model.scale=u.model.scale.lerp(Vector3.ONE,minf(1,dt*10))
- if u.job=="lumber" and u.p.distance_to(R.WOOD[u.team])<6.0:
-  u.stock+=dt
-  u.model.rotation.z=sin(elapsed*8.0+u.id)*0.11
-  while u.stock>=20.0:
-   u.stock-=20.0
-   give(u.team,Vector2i(10,0))
+ if u.job=="resource":
+  economy.tick(u,dt)
+  if u.job=="resource":return
  else: u.model.rotation.z=0.0
  if u.job in ["move","attack_move","return"]:
   u.job="idle"
@@ -399,13 +400,7 @@ func pay(side:int,cost:Vector2i)->bool:
  return true
 
 func assign_wood(u:Dictionary)->bool:
- if u.kind!="worker" or u.team>1:return false
- var assigned=0
- for w in units:
-  if w.id!=u.id and w.team==u.team and w.hp>0 and w.job=="lumber":assigned+=1
- if assigned>=2:return false
- order(u,"lumber",R.WOOD[u.team]+Vector2(-2.2 if assigned==0 else 2.7,3.0))
- return true
+ return economy.start(u,"wood").is_empty()
 
 func resolve_point(c:Dictionary,dt:float)->void:
  var seen=[false,false]
@@ -425,7 +420,9 @@ func resolve_point(c:Dictionary,dt:float)->void:
   c.ring.material_override=art.mat(R.tint(actor),true)
   c.flag.queue_free()
   c.flag=art.flag(c.node,c.flag_offset,actor,4)
-  if c.i==0:mine_clock=0.0
+  if c.i==0:
+   for u in units:
+    if u.kind=="worker" and u.hp>0:economy.before_motion(u)
   if actor==player:say("Захвачено: "+R.POINT_NAMES[c.i])
   else:say("Противник занял: "+R.POINT_NAMES[c.i])
 
@@ -439,6 +436,9 @@ func can_build(side:int,kind:String,p:Vector2,angle:int)->String:
  if R.road_distance(p)<2.0+minf(sz.x,sz.y)*0.50:return "Нельзя перекрыть дорогу"
  for site in R.WOOD+R.CONTROL:
   if p.distance_to(site)<minf(sz.x,sz.y)*0.5+3.0:return "Оставь проход к объекту"
+ for tree in economy.trees:
+  if tree.stock>0 and absf(p.x-tree.p.x)<sz.x*.5+.5 and absf(p.y-tree.p.y)<sz.y*.5+.5:
+   return "Место занято деревом"
  for b in buildings:
   if b.hp<=0:continue
   if front and b.team==side and b.kind=="tower" and b.p.distance_to(points[0].p)<=16.0:return "У шахты уже есть вышка"
@@ -500,14 +500,14 @@ func squad_count(side:int)->int:
  for u in units:
   if u.team==side and u.squad>=0 and u.hp>0:active[u.squad]=true
  for b in buildings:
-  if b.team==side and b.hp>0 and b.recruit>0:pending+=1
+  if b.team==side and b.hp>0 and b.recruit>0 and b.recruit_kind!="worker":pending+=1
  return active.size()+pending
 
 func train(b:Dictionary,levy:bool=false)->bool:
  if b.is_empty() or not b.done or b.hp<=0 or b.recruit>0 or squad_count(b.team)>=2:return false
  if levy:
-  if b.kind!="hq" or levy_used[b.team] or elapsed<75 or points[0].owner==b.team:return false
-  if not pay(b.team,Vector2i(45,0)):return false
+  if b.kind!="hq" or levy_used[b.team] or elapsed<Economy.RESERVE_AFTER or points[0].owner==b.team:return false
+  if not pay(b.team,Vector2i(Economy.RESERVE_WOOD,0)):return false
   levy_used[b.team]=true
  else:
   if b.kind!="barracks" or not pay(b.team,Vector2i(60,20)):return false
@@ -515,7 +515,20 @@ func train(b:Dictionary,levy:bool=false)->bool:
  b.recruit_kind="levy" if levy else "squad"
  return true
 
+func train_worker(b:Dictionary)->bool:
+ if b.is_empty() or b.kind!="hq" or not b.done or b.hp<=0 or b.recruit>0 or economy.capacity(b.team)>=Economy.MAX_WORKERS:return false
+ if not pay(b.team,Vector2i(Economy.WORKER_WOOD,0)):return false
+ b.recruit=Economy.WORKER_TIME
+ b.recruit_kind="worker"
+ return true
+
 func finish_recruit(b:Dictionary)->void:
+ if b.recruit_kind=="worker":
+  var p=b.p+Vector2(8.7 if b.team==0 else -8.7,3.0)
+  var w=spawn_unit(b.team,"worker",Vector2(nearest_open(p))*2)
+  if b.rally!=null:order(w,"move",b.rally)
+  if b.team==player:say("Рабочий готов.")
+  return
  next_id+=1
  var group_id=next_id
  for i in range(2 if b.recruit_kind=="levy" else 3):
@@ -566,8 +579,18 @@ func step_ai(side:int)->void:
    "worker":workers.append(u)
    "scout":scouts.append(u)
    "fighter":fighters.append(u)
+ var mine_available=points[0].owner==side
+ var desired_miners=mini(Economy.MINE_LIMIT,maxi(0,workers.size()-1))
+ if mine_available and economy.mine_workers(side)<desired_miners:
+  for i in range(workers.size()-1,-1,-1):
+   var w=workers[i]
+   if w.job!="build" and w.resource_kind!="ore" and w.cargo==0:
+    economy.start(w,"ore")
+    break
  for w in workers:
-  if w.job=="idle":assign_wood(w)
+  if w.job=="idle":
+   if w.cargo>0:economy.return_cargo(w)
+   else:assign_wood(w)
  if points[0].owner==side and not workers.is_empty():
   var bkind=""
   if side==0 and not have_tower and elapsed>=38:bkind="tower"
@@ -577,18 +600,23 @@ func step_ai(side:int)->void:
    for off in [Vector2(-13,-12),Vector2(12,-13),Vector2(-15,8),Vector2(14,11),Vector2(0,17),Vector2(-8,-18)]:
     var p=R.HQ[side]+off
     if bkind=="tower" and points[0].owner==side:p=points[0].p+off*0.68
-    if can_build(side,bkind,p,0).is_empty() and workers[0].job!="build":
-     place(side,bkind,p.round(),0,workers[0])
+    if can_build(side,bkind,p,0).is_empty():
+     var builder={}
+     for w in workers:
+      if w.job!="build" and w.resource_kind!="ore" and w.cargo==0:builder=w;break
+     if not builder.is_empty():place(side,bkind,p.round(),0,builder)
      break
  if not own_barracks.is_empty():train(own_barracks)
  if fighters.is_empty() and not base.is_empty():train(base,true)
+ if not base.is_empty() and economy.capacity(side)<4 and supplies[side].x>=(125 if mine_available else 149):
+  train_worker(base)
  var goal=points[0]
- if points[0].owner==side:
+ if points[0].owner==side and (elapsed>=165 or not fighters.is_empty()):
   goal=points[1 if side==0 else 2]
   if goal.owner==side:goal=points[2 if side==0 else 1]
  for i in range(scouts.size()):
   var u=scouts[i]
-  var c=goal if i==0 or elapsed<54 else points[1 if side==0 else 2]
+  var c=goal if i==0 or elapsed<165 else points[1 if side==0 else 2]
   var p=point_destination(c.i,i,side)
   if u.p.distance_to(p)>3 and u.dest.distance_to(p)>1:
    order(u,"move",p)
@@ -637,6 +665,9 @@ func update_labels()->void:
   if u.label.visible:
    var name="Рабочий" if u.kind=="worker" else ("Разведчик" if u.kind=="scout" else ("Одичалый" if u.kind=="feral" else "Боец"))
    u.label.text="%s  %d" %[name,ceili(u.hp)]
+   if u.kind=="worker" and s:
+    u.label.text+=" · "+economy.task(u)
+    if u.cargo>0 and u.resource_phase!="to_store":u.label.text+=" · груз %d"%u.cargo
  for b in buildings:
   if b.hp<=0:continue
   b.label.visible=b==selected_building or b.kind=="hq" or (not b.done and b.team==player)
@@ -713,6 +744,11 @@ func _input(e:InputEvent)->void:
     else:pick(e.position,e.shift_pressed)
  if e is InputEventMouseMotion:
   mouse_now=e.position
+  var tree={}
+  if not paused and not finished and not dragging and not panning and build_kind.is_empty() and not ui.pointer_on_panel(e.position) and not first_worker().is_empty():
+   tree=economy.screen_tree(e.position,map_position(e.position))
+  ui.hovered_tree=tree
+  economy.show_hover(tree)
   if dragging:ui.drag.queue_redraw()
   if panning:pan(map_position(e.position-e.relative)-map_position(e.position))
 
@@ -741,6 +777,7 @@ func _unhandled_input(e:InputEvent)->void:
    KEY_X:stop_selection("idle")
    KEY_H:stop_selection("hold")
    KEY_T:request_train()
+   KEY_J:request_worker()
    KEY_1,KEY_2,KEY_3:
     var index=key-KEY_1
     if e.ctrl_pressed:groups[index]=living_selection().map(func(u):return u.id);say("Группа %d сохранена" %(index+1))
@@ -827,6 +864,8 @@ func select_rect(rect:Rect2,shift:bool)->void:
    if u.squad>=0:seen[u.squad]=true
    add_selection(u,shift)
  selected_building={}
+ ui.hovered_tree={}
+ economy.show_hover({})
  refresh_selection()
 
 func unit_at(screen_pos:Vector2,enemy:bool)->Dictionary:
@@ -861,22 +900,25 @@ func pick(sp:Vector2,shift:bool)->void:
   add_selection(u,shift)
  else:
   selected_building=building_at(sp,false)
+ ui.hovered_tree={}
+ economy.show_hover({})
  refresh_selection()
 
 func issue_at(sp:Vector2,append:bool,aggressive:bool=false)->void:
  var g=map_position(sp)
  var ss=living_selection()
  if ss.is_empty():
-  if not selected_building.is_empty() and selected_building.kind=="barracks" and selected_building.done and selected_building.hp>0 and (not R.wet(g) or R.crossing(g)):
+  if not selected_building.is_empty() and selected_building.kind in ["barracks","hq"] and selected_building.done and selected_building.hp>0 and (not R.wet(g) or R.crossing(g)):
    selected_building.rally=g
    show_mark(g)
-   say("Точка сбора казармы установлена.")
+   say("Точка сбора штаба установлена." if selected_building.kind=="hq" else "Точка сбора казармы установлена.")
   return
  var enemy=unit_at(sp,true)
  if enemy.is_empty():enemy=building_at(sp,true)
  var friendly=building_at(sp,false)
  var wood=R.WOOD[player]
- var lumber=(g.distance_to(wood)<5.4)
+ var lumber=(g.distance_to(wood)<5.4 or sp.distance_to(camera.unproject_position(R.world(wood,2.2)))<29)
+ var tree=economy.screen_tree(sp,g) if enemy.is_empty() else {}
  var cidx=-1
  for c in points:
   if g.distance_to(c.p)<7.8:cidx=c.i
@@ -884,25 +926,39 @@ func issue_at(sp:Vector2,append:bool,aggressive:bool=false)->void:
   say("Здесь нельзя пройти. Используй мост или брод.")
   return
  var count=0
+ var why=""
  for i in range(ss.size()):
   var u=ss[i]
   var to=g+Vector2((i%3-1)*1.95,(floori(i/3.0)-0.25)*2.05) if ss.size()>1 else g
-  if lumber:
-   if u.kind=="worker" and assign_wood(u):count+=1
+  if enemy.is_empty() and (lumber or not tree.is_empty()) and cidx<0:
+   if u.kind=="worker":
+    if lumber and u.cargo>0 and u.cargo_kind=="wood":
+     if economy.return_cargo(u):count+=1
+    else:
+     var note=economy.start(u,"wood",tree)
+     if note.is_empty():count+=1
+     else:why=note
    continue
   if not friendly.is_empty() and not friendly.done:
    if u.kind=="worker":assign_builder(u,friendly);count+=1;break
+   continue
+  if not friendly.is_empty() and friendly.kind=="hq" and u.kind=="worker" and u.cargo>0:
+   if economy.return_cargo(u):count+=1
    continue
   if not enemy.is_empty():
    if u.kind!="worker":order(u,"attack",enemy.p,enemy.id,append);count+=1
    continue
   if cidx>=0:
-   if u.kind!="worker":
+   if u.kind=="worker" and cidx==0:
+    var note=economy.start(u,"ore")
+    if note.is_empty():count+=1
+    else:why=note
+   elif u.kind!="worker":
     order(u,"attack_move" if aggressive else "move",point_destination(cidx,i,player),-1,append);count+=1
    continue
   order(u,"attack_move" if aggressive and u.kind=="fighter" else "move",to,-1,append);count+=1
  if count>0:show_mark(g)
- else:say("Подходящие юниты не выделены или все места заняты.")
+ else:say(why if not why.is_empty() else "Подходящие юниты не выделены или все места заняты.")
 
 func show_mark(p:Vector2)->void:
  marker.position=R.world(p,0.26)
@@ -918,3 +974,8 @@ func request_train()->void:
  if selected_building.is_empty():say("Выдели казарму или штаб.");return
  if train(selected_building,selected_building.kind=="hq"):say("Отряд тренируется.")
  else:say("Нельзя нанять: проверь ресурсы, лимит и условия найма.")
+
+func request_worker()->void:
+ if paused or finished or selected_building.is_empty():return
+ if train_worker(selected_building):say("Рабочий в очереди.")
+ else:say("Нужен свободный штаб, 35 дерева и место в лимите рабочих.")

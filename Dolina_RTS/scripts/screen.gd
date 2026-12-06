@@ -28,6 +28,9 @@ var cancel:Button
 var attack:Button
 var keep:Button
 var pause_btn:Button
+var worker_btn:Button
+var workers_brief:Label
+var hovered_tree:Dictionary={}
 
 func style(bg:Color,edge:Color=Color("#54635a"))->StyleBoxFlat:
  var s=StyleBoxFlat.new()
@@ -93,6 +96,7 @@ func _ready()->void:
  front_panels.append(bottom)
  bottom.anchor_top=1;bottom.anchor_bottom=1;bottom.offset_top=-157;bottom.offset_bottom=-16
  info=text_at(bottom,"Никто не выбран",Vector2(16,11),19,INK)
+ workers_brief=text_at(bottom,"",Vector2(580,15),13,MUTED)
  detail=text_at(bottom,"",Vector2(16,35),14,MUTED)
  tower=button_at(bottom,"[B] Вышка",Vector2(15,65),Vector2(110,44),func():game.begin_build("tower"))
  barracks=button_at(bottom,"[N] Казарма",Vector2(134,65),Vector2(119,44),func():game.begin_build("barracks"))
@@ -104,6 +108,8 @@ func _ready()->void:
   if not b.is_empty() and game.cancel_structure(b):game.selected_building={};game.say("Стройка отменена, резерв возвращён.")
   else:game.say("После закладки фундамента отмена недоступна.")
  )
+ worker_btn=button_at(bottom,"[J] Рабочий",Vector2(697,65),Vector2(93,44),func():game.request_worker())
+ worker_btn.hide()
  help_hint=text_at(bottom,"Камера: WASD · Зум: колесо · Выбор: ЛКМ/рамка · Приказ: ПКМ · X: стоп · Esc: пауза",Vector2(16,116),12,MUTED)
  var frame=panel(root,Vector2.ZERO,Vector2(222,218))
  frame.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -151,6 +157,13 @@ func refresh()->void:
  obj.text="\n".join(lines)
  var selected=game.living_selection()
  var b=game.selected_building
+ var count_workers=0
+ var count_idle=0
+ for u in game.units:
+  if u.team==game.player and u.kind=="worker" and u.hp>0:
+   count_workers+=1
+   if u.job=="idle" and u.path.is_empty():count_idle+=1
+ workers_brief.text="Рабочие %d/6 · свободно %d" %[count_workers,count_idle]
  var has_worker=false
  for u in selected:
   if u.kind=="worker":has_worker=true
@@ -158,23 +171,38 @@ func refresh()->void:
  barracks.disabled=tower.disabled
  train_btn.disabled=b.is_empty() or b.hp<=0 or not b.done or b.kind=="tower" or game.finished
  cancel.disabled=b.is_empty() or b.hp<=0 or b.done or b.progress>0
+ cancel.visible=not b.is_empty() and not b.done
+ worker_btn.visible=not b.is_empty() and b.hp>0 and b.kind=="hq"
+ worker_btn.disabled=b.is_empty() or b.hp<=0 or b.recruit>0 or game.economy.capacity(game.player)>=6 or s.x<35 or game.finished
  attack.disabled=selected.is_empty() or game.finished
  keep.disabled=attack.disabled
  if not b.is_empty() and b.hp>0:
   info.text="%s   ·   %d/%d HP" %[R.SITES[b.kind].title,ceili(b.hp),ceili(b.max_hp)]
-  detail.text="ПКМ по земле: точка сбора. Найм: 60 дерева + 20 железа." if b.kind=="barracks" else ("Резерв: 2 бойца за 45 дерева, один раз, с 01:15 без шахты." if b.kind=="hq" else "Дальность вышки: 19 м.")
+  detail.text="ПКМ по земле: точка сбора. Найм: 60 дерева + 20 железа." if b.kind=="barracks" else ("Рабочий [J]: 35 дерева. Резерв [T]: 2 бойца за 45 дерева с 01:15 без шахты." if b.kind=="hq" else "Дальность вышки: 19 м.")
   if not b.done:detail.text="Стройка: %d%%  ·  ПКМ рабочим по фундаменту, чтобы продолжить." % int(b.progress/float(R.SITES[b.kind].seconds)*100.0)
-  if b.recruit>0:detail.text="Найм: осталось %.1f с" % b.recruit
+  if b.recruit>0:detail.text="Найм: %s · %.1f с" % ["рабочий" if b.recruit_kind=="worker" else "отряд",b.recruit]
+
  elif not selected.is_empty():
   var counts={"worker":0,"scout":0,"fighter":0}
   for u in selected:counts[u.kind]+=1
   info.text="Рабочие %d   ·   Разведчики %d   ·   Бойцы %d" %[counts.worker,counts.scout,counts.fighter]
-  detail.text="ПКМ по лесопилке: добывать · B: вышка 80/20 · N: казарма 100/30" if has_worker else "ПКМ: приказ   /   Shift: очередь   /   H: удерживать   /   X: стоп"
+  if has_worker:
+   var tasks=PackedStringArray()
+   for u in selected:
+    if u.kind=="worker" and tasks.size()<4:
+     var task=game.economy.task(u)
+     if u.cargo>0 and u.resource_phase!="to_store":task+=" (груз %d)" % u.cargo
+     tasks.append(task)
+   detail.text="Рабочие: "+"  /  ".join(tasks)
+  else:detail.text="ПКМ: приказ   /   Shift: очередь   /   H: удерживать   /   X: стоп"
  else:
   info.text="Никто не выбран"
-  detail.text="Выдели рабочих у штаба, затем отправь их к лесопилке правой кнопкой."
+  detail.text="ПКМ по дереву или лесопилке: рубка. ПКМ по захваченной шахте: добыча руды."
  if game.build_kind.is_empty():
-  hint.text="Режим атаки: ЛКМ по местности или цели" if game.attack_mode else (game.notice if game.notice_age>0 else "")
+  if game.attack_mode:hint.text="Режим атаки: ЛКМ по местности или цели"
+  elif not hovered_tree.is_empty() and hovered_tree.stock>0:
+   hint.text="Сосна · осталось %d дерева · ПКМ: рубить" % hovered_tree.stock
+  else:hint.text=game.notice if game.notice_age>0 else ""
  mini.queue_redraw()
 
 func clear_overlay()->void:
@@ -198,7 +226,7 @@ func menu_shell(title:String,subtitle:String)->Panel:
  var shell=panel(overlay,Vector2.ZERO,Vector2(716,402))
  shell.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  shell.offset_left=-358;shell.offset_right=358;shell.offset_top=-201;shell.offset_bottom=201
- text_at(shell,"Д О Л И Н А     /     0.2",Vector2(32,26),16,GOLD)
+ text_at(shell,"Д О Л И Н А     /     0.3",Vector2(32,26),16,GOLD)
  text_at(shell,title,Vector2(31,62),38,INK)
  text_at(shell,subtitle,Vector2(33,127),18,MUTED)
  return shell
