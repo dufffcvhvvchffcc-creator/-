@@ -1,6 +1,9 @@
 extends RefCounted
 const R = preload("res://scripts/rules.gd")
+const LAND=preload("res://scripts/landscape.gd")
+const SURFACE=preload("res://shaders/surface.gdshader")
 var mats = {}
+var skins = {}
 var rng = RandomNumberGenerator.new()
 
 func mat(color:Color, unlit:bool=false)->StandardMaterial3D:
@@ -46,6 +49,7 @@ func stone(parent:Node3D,pos:Vector3,size:Vector3,col:Color)->void:
  mesh.rings=3
  var it=instance(parent,mesh,pos,col,rng.randf()*TAU)
  it.scale=size
+ if size.x>0.85:skin(it,col,2)
 
 func plate(parent:Node3D,pos:Vector3,rad:float,width:float,col:Color)->MeshInstance3D:
  var mesh=TorusMesh.new()
@@ -73,87 +77,52 @@ func road(root:Node3D,a:Vector2,b:Vector2,w:float,color:Color,h:float=0.018)->vo
 
 func world_art(root:Node3D)->void:
  rng.seed=15421
- var light=DirectionalLight3D.new()
- light.rotation_degrees=Vector3(-51,-43,0)
- light.light_color=Color("#ffe3b1")
- light.light_energy=1.27
- light.shadow_enabled=true
- light.directional_shadow_max_distance=155
- root.add_child(light)
- var we=WorldEnvironment.new()
- var env=Environment.new()
- env.background_mode=Environment.BG_COLOR
- env.background_color=Color("#293b3a")
- env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
- env.ambient_light_color=Color("#a8bec0")
- env.ambient_light_energy=0.72
- we.environment=env
- root.add_child(we)
- var b=BoxMesh.new()
- b.size=Vector3(8,0.34,8)
- var ground=[Color("#526447"),Color("#596a49"),Color("#61734f"),Color("#64724e"),Color("#576547")]
- var buckets:Array=[[],[],[],[],[]]
- for x in range(-156,157,8):
-  for z in range(-136,137,8):
-   var c=clampi(int((sin(x*0.057)*cos(z*0.073)+1.0)*2.1)+rng.randi_range(-1,1),0,4)
-   buckets[c].append(Transform3D(Basis.IDENTITY,Vector3(x,-0.20,z)))
- for i in range(5): batch(root,b,buckets[i],ground[i],false)
- for route_i in range(R.ROADS.size()):
-  var route=R.ROADS[route_i]
-  for i in range(1,route.size()):
-   var a=route[i-1]
-   var t=route[i]
-   road(root,a,t,6.1 if route_i<2 else 3.2,Color("#938064") if route_i<2 else Color("#7d7558"))
- for z in range(-138,139,3):
-  var a=Vector2(R.river_x(z),z)
-  var t=Vector2(R.river_x(z+3),z+3)
-  road(root,a,t,15.2,Color("#737f6a"),0.05)
-  road(root,a,t,11.8,Color("#527f83").darkened(rng.randf_range(0,0.12)),0.092)
-  if z%6==0:
-   var shift=rng.randf_range(-4.3,4.3)
-   road(root,a+Vector2(shift,0.21),t+Vector2(shift+0.12,-0.3),0.14,Color("#80a8a2"),0.128)
- for i in range(-7,8):
-  box(root,Vector3(30+i,0.145,0),Vector3(0.94,0.16,6.25),Color("#8d6343").lightened(rng.randf()*0.16))
- for z in [-3.23,3.23]:
-  box(root,Vector3(30,0.92,z),Vector3(15,0.18,0.21),Color("#755037"))
-  for i in range(-6,7,3):
-   box(root,Vector3(30+i,0.67,z),Vector3(0.23,1.22,0.24),Color("#664331"))
- for crossing_z in [-85.0,85.0]:
-  for i in range(-6,7,2):
-   for j in [-1.4,1.0]:
-    stone(root,Vector3(30+i,0.18,crossing_z+j),Vector3(2.4,0.38,1.8),Color("#87918a"))
- var trunk=CylinderMesh.new()
- trunk.top_radius=0.16; trunk.bottom_radius=0.26; trunk.height=3.0; trunk.radial_segments=5
- var crown=CylinderMesh.new()
- crown.top_radius=0.0; crown.bottom_radius=1.8; crown.height=4.2; crown.radial_segments=6
- var ts:Array=[]
- var leaves:Array=[[],[],[]]
- for g in R.GROVES:
-  for j in range(49):
-   var theta=rng.randf()*TAU
-   var dist=sqrt(rng.randf())*g.z
-   var p=Vector2(g.x,g.y)+Vector2(cos(theta),sin(theta)*0.87)*dist
-   if R.road_distance(p)<4.25 or absf(p.x-R.river_x(p.y))<8.5 or absf(p.x)>158 or absf(p.y)>138: continue
-   var near=false
-   for site in R.HQ+R.WOOD+R.CONTROL+R.CAMPS:
-    if site.distance_to(p)<10.0: near=true
-   if near: continue
-   var sz=rng.randf_range(0.65,1.50)
-   var orient=Basis(Vector3.UP,rng.randf()*TAU)
-   ts.append(Transform3D(orient.scaled(Vector3.ONE*sz),R.world(p,1.5*sz)))
-   for k in range(3):
-    var fac=sz*(1.0-k*0.18)
-    leaves[k].append(Transform3D(orient.scaled(Vector3(fac,fac,fac)),R.world(p,(3.4+k*1.12)*sz)))
- batch(root,trunk,ts,Color("#584630"))
- for k in range(3): batch(root,crown,leaves[k],[Color("#344e3b"),Color("#456345"),Color("#567351")][k])
- for j in range(88):
-  var z=rng.randf_range(-136,136)
-  if absf(z)<4 or absf(absf(z)-85)<5: continue
-  var x=R.river_x(z)+rng.randf_range(6.6,9.5)*(1 if j%2==0 else -1)
-  stone(root,Vector3(x,0.19,z),Vector3(rng.randf_range(1.0,2.4),rng.randf_range(0.42,0.94),1.48),Color("#737b73"))
- terrain_details(root)
+ LAND.new().setup(root,self)
 
-func batch(root:Node3D,mesh:Mesh,items:Array,col:Color,shadows:bool=true)->void:
+func surface_mat(color:Color,kind:int)->ShaderMaterial:
+ var key=color.to_html()+str(kind)
+ if not skins.has(key):
+  var material=ShaderMaterial.new()
+  material.shader=SURFACE
+  material.set_shader_parameter("pigment",color)
+  material.set_shader_parameter("material_type",kind)
+  skins[key]=material
+ return skins[key]
+
+func skin(n:MeshInstance3D,color:Color,kind:int)->void:
+ n.material_override=surface_mat(color,kind)
+
+func crate(root:Node3D,p:Vector3,w:float)->void:
+ var wood=Color("#886646")
+ var it=box(root,p+Vector3(0,w*.5,0),Vector3(w,w,w),wood)
+ skin(it,wood,1)
+ for x in [-.42,.42]:
+  box(root,p+Vector3(w*x,w*.49,w*.509),Vector3(w*.12,w*.96,w*.055),wood.lightened(.13))
+  box(root,p+Vector3(w*x,w*1.01,0),Vector3(w*.12,w*.055,w*.96),wood.lightened(.13))
+ beam(root,p+Vector3(-.43*w,.10*w,w*.52),p+Vector3(.43*w,.92*w,w*.52),w*.1,wood.darkened(.24))
+
+func lantern(root:Node3D,p:Vector3,h:float,post:bool=true)->void:
+ if post:
+  var n=pillar(root,p+Vector3(0,h/2,0),.105,.075,h,Color("#654731"))
+  skin(n,Color("#654731"),1)
+  beam(root,p+Vector3(0,h-.3,0),p+Vector3(.46,h,0),.105,Color("#48362a"))
+ var center=p+Vector3(.35,h-.20,0)
+ var glow=box(root,center,Vector3(.17,.28,.16),Color("#ffd38b"))
+ var gm=StandardMaterial3D.new()
+ gm.albedo_color=Color("#ffd18b");gm.emission_enabled=true
+ gm.emission=Color("#f9a956");gm.emission_energy_multiplier=1.15
+ glow.material_override=gm
+ box(root,center+Vector3(0,.17,0),Vector3(.23,.075,.22),Color("#3c3528"))
+ box(root,center-Vector3(0,.17,0),Vector3(.22,.067,.21),Color("#3c3528"))
+ var lamp=OmniLight3D.new()
+ lamp.position=center
+ lamp.light_color=Color("#ffb35f")
+ lamp.light_energy=1.38
+ lamp.omni_range=4.6
+ lamp.omni_attenuation=1.32
+ root.add_child(lamp)
+
+func batch(root:Node3D,mesh:Mesh,items:Array,col:Color,shadows:bool=true,material_kind:int=-1)->void:
  var multi=MultiMesh.new()
  multi.transform_format=MultiMesh.TRANSFORM_3D
  multi.mesh=mesh
@@ -161,7 +130,7 @@ func batch(root:Node3D,mesh:Mesh,items:Array,col:Color,shadows:bool=true)->void:
  for i in range(items.size()): multi.set_instance_transform(i,items[i])
  var node=MultiMeshInstance3D.new()
  node.multimesh=multi
- node.material_override=mat(col)
+ node.material_override=surface_mat(col,material_kind) if material_kind>=0 else mat(col)
  if not shadows: node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  root.add_child(node)
 
@@ -202,17 +171,29 @@ func roof(root:Node3D,p:Vector3,width:float,depth:float,h:float,col:Color)->void
  for v in [a,e,b,d,c,f,a,d,f,a,f,e,e,f,c,e,c,b]: m.add_vertex(v)
  m.generate_normals()
  var roof_item=instance(root,m.commit(),p,col)
- var roof_material = mat(col).duplicate() as StandardMaterial3D
- roof_material.cull_mode=BaseMaterial3D.CULL_DISABLED
- roof_item.material_override=roof_material
+ skin(roof_item,col,0)
  beam(root,p+e,p+f,0.15,col.lightened(0.16))
+ for side in [-1,1]:
+  beam(root,p+Vector3(side*width*.5,.025,-depth*.51),p+Vector3(side*width*.5,.025,depth*.51),.18,col.darkened(.22))
+  for k in range(1,7):
+   var frac=float(k)/7
+   var line=p+Vector3(side*width*.5*frac,h*(1.0-frac)+.062,0)
+   var shade=col.lightened(.12) if k%2 else col.darkened(.12)
+   box(root,line,Vector3(.085,.06,depth*.995),shade)
+   for j in range(1,maxi(2,roundi(depth/.86))):
+    var z=-depth*.5+(float(j)+(.29 if k%2 else 0.0))*.85
+    if z>depth*.41:continue
+    var dx=side*width*.5/7.0
+    var dy=-h/7.0
+    beam(root,line+Vector3(-dx*.06,-dy*.06,z),line+Vector3(dx*.87,dy*.87,z),.025,col.darkened(.22))
 
 func building(root:Node3D,kind:String,side:int,scaffold:bool=false)->void:
  var timber=Color("#71503a") if side==0 else Color("#514032")
  var wall=Color("#a58059") if side==0 else Color("#785239")
  var roof_col=Color("#50677a") if side==0 else Color("#805032")
  var size=R.SITES[kind].size
- box(root,Vector3(0,0.14,0),Vector3(size.x+0.20,0.30,size.y+0.20),Color("#737569"))
+ var slab=box(root,Vector3(0,0.14,0),Vector3(size.x+0.20,0.30,size.y+0.20),Color("#737569"))
+ skin(slab,Color("#737569"),2)
  if scaffold:
   for x in [-size.x/2+0.15,size.x/2-0.15]:
    for z in [-size.y/2+0.15,size.y/2-0.15]:
@@ -222,21 +203,57 @@ func building(root:Node3D,kind:String,side:int,scaffold:bool=false)->void:
  if kind=="tower":
   for x in [-1.6,1.6]:
    for z in [-1.6,1.6]:
-    box(root,Vector3(x,2.66,z),Vector3(0.36,5.25,0.36),timber)
+    var column=box(root,Vector3(x,2.66,z),Vector3(0.36,5.25,0.36),timber)
+    skin(column,timber,1)
+    var pier=box(root,Vector3(x,.41,z),Vector3(.71,.55,.72),Color("#7e7c68"))
+    skin(pier,Color("#7e7c68"),2)
   for z in [-1.55,1.55]:
    beam(root,Vector3(-1.6,0.52,z),Vector3(1.6,4.8,z),0.22,wall)
   box(root,Vector3(0,5.10,0),Vector3(4.10,0.28,4.10),wall)
+  for z in [-1.85,1.85]:
+   box(root,Vector3(0,5.9,z),Vector3(3.83,.14,.12),timber)
+   for x in [-1.64,-.83,0,.83,1.64]:
+    box(root,Vector3(x,5.51,z),Vector3(.16,.82,.16),wall)
+  for i in range(14):
+   box(root,Vector3(1.02,.37+i*.331,1.98),Vector3(.52,.095,.15),wall)
+  lantern(root,Vector3(1.6,4.94,1.69),1.25,false)
   roof(root,Vector3(0,6.75,0),4.45,4.45,1.25,roof_col)
   flag(root,Vector3(1.55,5.15,1.69),side,2.1)
   return
  var ht = 3.45 if kind=="hq" else 2.60
- box(root,Vector3(0,ht/2+0.27,0),Vector3(size.x-0.70,ht,size.y-0.64),wall)
+ var body=box(root,Vector3(0,ht/2+0.27,0),Vector3(size.x-0.70,ht,size.y-0.64),wall)
+ skin(body,wall,1)
+ for z in [-size.y*.5+.28,size.y*.5-.28]:
+  if side==0:
+   for j in range(ceili(size.x/.39)-1):
+    var x=-size.x*.5+.47+j*.39
+    box(root,Vector3(x,ht*.50+.36,z),Vector3(.031,ht-.43,.038),timber.lightened(.05))
+  else:
+   for j in range(8):
+    var y=.44+j*(ht-.38)/8
+    var round_log=box(root,Vector3(0,y,z),Vector3(size.x-.42,.15,.13),timber.lightened(j%3*.065))
+    skin(round_log,wall.darkened(.11+(j%3)*.06),1)
+  for j in range(ceili(size.x/.92)):
+   var x=-size.x*.5+.47+j*.92
+   var col=Color("#7d7a65").lightened((j%3)*.065)
+   var footing=box(root,Vector3(x,.31,z),Vector3(.83,.37,.31),col,0)
+   skin(footing,col,2)
+ for side_wall in [-1,1]:
+  for z in [-1.28,1.3]:
+   var x=side_wall*(size.x*.5-.24)
+   box(root,Vector3(x,ht*.62,z),Vector3(.19,.62,.56),Color("#43392c"))
+   box(root,Vector3(x+side_wall*.11,ht*.62,z),Vector3(.024,.42,.34),Color("#d49f62"))
  for x in [-size.x/2+0.44,0.0,size.x/2-0.44]:
   for z in [-size.y/2+0.37,size.y/2-0.37]:
    box(root,Vector3(x,ht/2+0.29,z),Vector3(0.32,ht+0.1,0.20),timber)
  for k in range(2):
   box(root,Vector3(0,0.7+k*1.49,size.y/2-0.24),Vector3(size.x-0.58,0.21,0.21),timber)
  box(root,Vector3(0,1.27,size.y/2-0.16),Vector3(1.44,2.28,0.18),Color("#342a21"))
+ for x in [-.84,.84]:
+  var doorpost=box(root,Vector3(x,1.35,size.y*.5-.04),Vector3(.22,2.62,.24),timber)
+  skin(doorpost,timber,1)
+  lantern(root,Vector3(x*1.6,0.0,size.y*.5+.20),1.93,false)
+ beam(root,Vector3(-.96,2.56,size.y*.5-.03),Vector3(.96,2.56,size.y*.5-.03),.26,timber)
  roof(root,Vector3(0,ht+0.28,0),size.x+0.30,size.y+0.44,(2.25 if side==0 else 1.65),roof_col)
  flag(root,Vector3(-size.x/2+0.5,0,size.y/2+0.72),side,ht+1.5)
  if kind=="hq":
@@ -244,7 +261,14 @@ func building(root:Node3D,kind:String,side:int,scaffold:bool=false)->void:
    for z in range(-5,7):
     pillar(root,Vector3(x,0.87,z),0.17,0.10,1.78,timber,5)
   for i in range(3):
-   box(root,Vector3(3.10+i*0.82,0.41,size.y/2+1.27),Vector3(0.72,0.73,0.66),timber)
+   crate(root,Vector3(3.0+i*.93,0,size.y*.5+1.28),.54+i*.12)
+  if side==0:
+   roof(root,Vector3(-4.55,.61,-size.y*.5-2.65),3.0,3.8,1.48,Color("#a49574"))
+  else:
+   for i in range(7):
+    var x=-size.x*.47+i*size.x*.15
+    var fang=pillar(root,Vector3(x,ht+1.41,-size.y*.5-.13),.18,.014,.68,Color("#b09a72"),5)
+    fang.rotation.z=(i-3)*.13
 
 func mine(root:Node3D)->void:
  for i in range(18):
@@ -252,10 +276,23 @@ func mine(root:Node3D)->void:
   if sin(a)>0.58 and absf(cos(a))<0.62:continue
   var p=Vector3(cos(a)*4.0,0.48,sin(a)*3.1)
   stone(root,p,Vector3(rng.randf_range(2.5,4.4),rng.randf_range(2.3,3.7),3.0),Color("#727872").darkened(rng.randf()*0.16))
+ for i in range(10):
+  var row=float(i/5)
+  var x=float(i%5-2)*1.12
+  var y=1.92+row*.43
+  var z=-1.52+row*2.35+sin(x)*.25
+  stone(root,Vector3(x,y,z),Vector3(2.40,2.22-row*.43,2.32),Color("#666a61").lightened(rng.randf()*0.13))
  box(root,Vector3(0,1.46,2.15),Vector3(3.5,2.7,0.27),Color("#292823"))
  for x in [-1.78,1.78]:
-  box(root,Vector3(x,1.5,2.45),Vector3(0.4,3.0,0.39),Color("#694a35"))
-  box(root,Vector3(x,1.77,2.73),Vector3(0.3,0.45,0.23),Color("#efbd72"))
+  var post=box(root,Vector3(x,1.5,2.45),Vector3(0.4,3.0,0.39),Color("#694a35"))
+  skin(post,Color("#694a35"),1)
+  lantern(root,Vector3(x-.31,0,2.65),1.98,false)
+  beam(root,Vector3(x,2.44,2.66),Vector3(x*.62,2.91,2.66),.16,Color("#9a7550"))
+ crate(root,Vector3(2.84,0,3.38),.72)
+ crate(root,Vector3(3.65,0,2.92),.55)
+ for i in range(10):
+  var z=rng.randf_range(3.1,5.7)
+  stone(root,Vector3(rng.randf_range(-4.6,-2.8),.16,z),Vector3(.44+rng.randf()*.51,.44,.54),Color("#77756d"))
  box(root,Vector3(0,2.91,2.45),Vector3(4.15,0.4,0.55),Color("#694a35"))
  for x in [-0.46,0.46]:
   box(root,Vector3(x,0.11,4.4),Vector3(0.10,0.15,4.5),Color("#4e4b42"))

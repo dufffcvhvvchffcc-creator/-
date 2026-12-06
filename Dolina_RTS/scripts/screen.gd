@@ -84,7 +84,7 @@ func _ready()->void:
  wood=text_at(header,"Дерево  80",Vector2(160,20),19)
  iron=text_at(header,"Железо  0",Vector2(304,20),19)
  stats=text_at(header,"00:00",Vector2(451,20),17,MUTED)
- pause_btn=button_at(header,"Ⅱ",Vector2(550,12),Vector2(59,42),func():game.toggle_pause())
+ pause_btn=button_at(header,"II",Vector2(550,12),Vector2(59,42),func():game.toggle_pause())
  var objectives=panel(root,Vector2(16,91),Vector2(264,149))
  front_panels.append(objectives)
  text_at(objectives,"ТЕРРИТОРИИ",Vector2(15,12),15,GOLD)
@@ -198,7 +198,7 @@ func menu_shell(title:String,subtitle:String)->Panel:
  var shell=panel(overlay,Vector2.ZERO,Vector2(716,402))
  shell.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  shell.offset_left=-358;shell.offset_right=358;shell.offset_top=-201;shell.offset_bottom=201
- text_at(shell,"Д О Л И Н А     /     0.1",Vector2(32,26),16,GOLD)
+ text_at(shell,"Д О Л И Н А     /     0.2",Vector2(32,26),16,GOLD)
  text_at(shell,title,Vector2(31,62),38,INK)
  text_at(shell,subtitle,Vector2(33,127),18,MUTED)
  return shell

@@ -1,0 +1,160 @@
+schema_version: 1
+project:
+  id: dolina_rts
+  title_ru: "Долина трёх знамён"
+  title_status: "рабочее название"
+  artifact_status: "проектное ТЗ, не подтверждение реализации"
+  platform: Windows
+  engine: Godot 4
+  language: GDScript
+  genre: "одиночная 3D-стратегия в реальном времени"
+  factions: [humans, orcs]
+  excluded: ["эльфы в этой версии", "онлайн", "камера за персонажем", "процедурный мир"]
+  core_loop: ["разведать", "наладить добычу", "захватить", "построить или нанять", "удержать или обойти"]
+  target_match_minutes: [12, 20]
+camera:
+  projection: orthographic
+  pitch_down_deg: 60
+  visible_width_m: [30, 95]
+  free_pan: true
+  zoom: true
+  automatic_unit_follow: false
+controls:
+  camera_pan: [WASD, MMB_drag]
+  zoom: mouse_wheel
+  select: [LMB, drag_box, Shift_toggle]
+  contextual_order: RMB
+  control_groups: {save: "Ctrl+1..3", recall: "1..3"}
+  attack_move: "A + LMB"
+  hold: H
+  stop: S
+  build: B
+  rotate_blueprint: Q
+map:
+  id: river_valley
+  coordinate_order: [x, z]
+  unit_m: 1
+  width_m: 320
+  height_m: 280
+  bounds_x: [-160, 160]
+  bounds_z: [-140, 140]
+  north_z_direction: negative
+  river:
+    center_x_m: 30
+    width_m: [10, 14]
+  roads:
+    main_width_m: [5, 6]
+    forest_track_width_m: [2.5, 3]
+    human_hq_to_mine_route_m: [165, 185]
+    main_routes:
+      west_to_mine: [[-105, 90], [-70, 65], [-22, 53], [-14, 17], [0, -25]]
+      mine_to_orc_hq: [[0, -25], [13, -7], [30, 0], [59, -14], [79, -47], [105, -95]]
+      north_flank: [[105, -95], [67, -87], [30, -85], [-18, -68], [-65, -45]]
+      forest_short: [[-105, 90], [-87, 43], [-63, 13], [-41, -11], [0, -25]]
+      watch_link: [[-65, -45], [-35, -37], [0, -25]]
+      orc_wood_path: [[105, -95], [112, -55], [79, -47]]
+      south_flank: [[-105, 90], [-44, 99], [30, 85], [59, 91], [90, 53], [79, -47]]
+  sites:
+    human_hq:     {label: "Штаб людей", xz: [-105, 90], zone_radius_m: 30}
+    human_lumber: {label: "Лесопилка людей", xz: [-70, 65], owner: humans}
+    orc_hq:       {label: "Штаб орков", xz: [105, -95], zone_radius_m: 30}
+    orc_lumber:   {label: "Добыча дерева орков", xz: [112, -55], owner: orcs}
+    iron_mine:    {label: "Нейтральная шахта", xz: [0, -25], forward_build_radius_m: 16}
+    wood_bridge:  {label: "Главный мост", xz: [30, 0], width_m: 6}
+    north_ford:   {label: "Северный брод", xz: [30, -85]}
+    south_track:  {label: "Южная переправа", xz: [30, 85]}
+    forest_watch: {label: "Лесной дозор", xz: [-65, -45]}
+    feral_woods:  {label: "Лежбище одичалых", xz: [-60, -4], unit_count: 3}
+    feral_ridge:  {label: "Скальное укрытие", xz: [70, 70], unit_count: 2}
+  detailed_views:
+    - {id: west_economy, label: "Запад: база и лесопилка", bounds_x: [-145, -36], bounds_z: [39, 120]}
+    - {id: east_mobilization, label: "Восток: база и сбор отрядов", bounds_x: [51, 147], bounds_z: [-127, -33]}
+    - {id: center_control, label: "Центр: шахта, мост и дозор", bounds_x: [-83, 59], bounds_z: [-63, 23]}
+    - {id: river_flanks, label: "Река: обходы и одичалые", bounds_x: [2, 91], bounds_z: [-108, 108]}
+factions:
+  humans:
+    accent_hex: "#547B9B"
+    emblem: tower
+    role: "укрепления и удержание"
+    visual: "дуб, сталь, прямые стойки, высокие крыши"
+    stage_4_modifier: {building_hp_multiplier: 1.20}
+  orcs:
+    accent_hex: "#C87842"
+    emblem: split_tusk
+    role: "быстрый сбор отрядов и смена направления"
+    visual: "низкие деревянные залы, тёмное железо, немного оранжевого на ремнях и знамёнах"
+    stage_4_modifier: {recruit_time_multiplier: 0.80}
+  neutral_ferals:
+    playable: false
+    hostile_to: [humans, orcs]
+    visual: "сутулые силуэты, выцветшие шкуры, холодный пепел, без знамён и оранжевой подсветки"
+    detection_radius_m: 14
+    requires_line_of_sight: true
+    max_pursuit_from_camp_m: 30
+    respawns_in_match: false
+balance:
+  status: "стартовые значения, менять после ручных прогонов"
+  starting_per_playable_faction: {workers: 2, scouts: 2, wood: 80, iron: 0}
+  worker_speed_m_s: 3.5
+  scout_speed_m_s: 4.5
+  lumber: {workers_per_site: 2, wood_per_worker_per_tick: 10, tick_seconds: 20}
+  mine: {iron_per_tick: 5, tick_seconds: 2, automatic_while_owned: true}
+  capture: {neutral_seconds: 5, enemy_seconds: 8, contested_pauses: true, leaving_resets: true}
+  structures:
+    watchtower: {footprint_m: [4, 4], wood: 80, iron: 20, build_seconds: 12, hp: 120, range_m: 19}
+    barracks: {footprint_m: [8, 6], wood: 100, iron: 30, build_seconds: 20}
+  squad: {units: 3, base_recruit_seconds: 12, wood: 60, iron: 20, squad_limit_per_faction: 2}
+  scripted_raid: {stage: 3, preparation_seconds: 150, orcs: 3, replaced_by_ai_at_stage: 4}
+  victory: {control_any_of_points: 2, qualifying_points: [iron_mine, wood_bridge, forest_watch], hold_seconds: 90, enemy_hq_destroyed_alternative: true}
+stages:
+  - id: 1
+    title_ru: "Старт и разведка"
+    art_file: 01_Start.png
+    human_frame: "Штаб на западе; рабочие у склада; разведчики выходят к дороге."
+    orc_frame: "Штаб на востоке; рабочие во дворе; разведчики готовятся идти к реке."
+    implementation: "Перенести утверждённые механики в RTS-сцену; свободная камера, рамка выделения, перемещение и навигация."
+    playable: [humans]
+    acceptance: "Камера свободна, рамка работает, оба стартовых участка читаются сверху."
+  - id: 2
+    title_ru: "Добыча и захват"
+    art_file: 02_Dobycha.png
+    human_frame: "Лесопилка работает; разведчики начинают захват шахты."
+    orc_frame: "Своя рубка дерева; разведчики смотрят на шахту с восточного берега."
+    implementation: "Назначение рабочих, запасы, захват шахты, режим размещения построек и фазы стройки."
+    playable: [humans]
+    acceptance: "Рабочий сначала приходит к лесопилке; смена владельца шахты меняет доход; отмена чертежа не списывает ресурсы."
+  - id: 3
+    title_ru: "Стройка и первый отряд"
+    art_file: 03_Stroyka.png
+    human_frame: "Рабочий возводит передовую вышку у шахты; разведчики держат подход."
+    orc_frame: "У казармы сформировался первый отряд из трёх; знамя и кольца показывают группу."
+    implementation: "Боевые отряды, очереди найма, рабочая вышка, одичалые и тестовый набег орков. Строительство присутствует уже в этапе 2; здесь здания становятся частью тактики."
+    playable: [humans]
+    acceptance: "Возможны обе ветки: оборона вышкой или перехват своим отрядом. Потерянную шахту можно отбить."
+  - id: 4
+    title_ru: "Переправы и самостоятельный соперник"
+    art_file: 04_Perepravy.png
+    human_frame: "Два небольших подразделения держат мост и подход к вышке."
+    orc_frame: "Орочий отряд проходит северным бродом и обходит мост."
+    implementation: "Выбор стороны; другая сторона развивается через ИИ по тем же ресурсным правилам. Фракционные бонусы, видимость и маршруты через переправы."
+    playable: [humans, orcs]
+    acceptance: "Пройдены оба старта. Брод и южная переправа доступны и отличаются по риску. ИИ не получает ресурсы или войска из воздуха."
+  - id: 5
+    title_ru: "Завершённый матч"
+    art_file: 05_Pobeda.png
+    human_frame: "Один вариант победы: люди удержали шахту и мост."
+    orc_frame: "Отдельный вариант победы: орки взяли мост и лесной дозор."
+    implementation: "Правила результата, отсчёт удержания, осмотр после матча, новый матч, баланс двух сторон."
+    playable: [humans, orcs]
+    acceptance: "Проверить победу по точкам и штабу за обе стороны, поражение и новый матч. После результата окно остаётся открытым."
+presentation:
+  overview_file: "00_Karta_Doliny.png"
+  districts_file: "00_Uchastki_Doliny.png"
+  panel_order: ["люди слева", "орки справа"]
+  note: "Концепт-кадры показывают атмосферу и читаемость. Геометрия, координаты и правила берутся из YAML, а не из картинок."
+handoff:
+  start_from_existing_rts_project: true
+  finish_one_stage_before_next: true
+  keep_playable_snapshot_per_stage: true
+  manual_playtest_required: true
+  images_are_not_implemented_features: true
